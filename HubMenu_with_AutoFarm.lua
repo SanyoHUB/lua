@@ -120,13 +120,48 @@ Tab.__index = Tab
 local Hub = {}
 Hub.__index = Hub
 
+-- Choose a GUI container that works across common executor environments.
+-- Prefer hidden UI containers when exposed; otherwise use CoreGui or PlayerGui.
+local function getGuiParent()
+	local candidates = {}
+
+	local ok, hidden = pcall(function()
+		if type(gethui) == "function" then return gethui() end
+		return nil
+	end)
+	if ok and typeof(hidden) == "Instance" then table.insert(candidates, hidden) end
+
+	ok, hidden = pcall(function()
+		if type(get_hidden_gui) == "function" then return get_hidden_gui() end
+		return nil
+	end)
+	if ok and typeof(hidden) == "Instance" then table.insert(candidates, hidden) end
+
+	ok, hidden = pcall(function() return game:GetService("CoreGui") end)
+	if ok and typeof(hidden) == "Instance" then table.insert(candidates, hidden) end
+
+	local playerGui = player:WaitForChild("PlayerGui", 10)
+	if playerGui then table.insert(candidates, playerGui) end
+
+	for _, candidate in ipairs(candidates) do
+		local success = pcall(function()
+			local test = Instance.new("ScreenGui")
+			test.Parent = candidate
+			test:Destroy()
+		end)
+		if success then return candidate end
+	end
+
+	error("Unable to find a GUI parent. Try running the script after your character has loaded.")
+end
+
 function Hub.new(title, subtitle)
 	local self = setmetatable({ tabs = {}, activeTab = nil }, Hub)
 
 	local gui = create("ScreenGui", {
 		Name = "HubMenu", ResetOnSpawn = false, IgnoreGuiInset = true,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 50,
-		Parent = player:WaitForChild("PlayerGui"),
+		Parent = getGuiParent(),
 	})
 	self.gui = gui
 
@@ -138,6 +173,25 @@ function Hub.new(title, subtitle)
 	}, { corner(12), stroke(C.Stroke, 1) })
 	local scale = create("UIScale", { Scale = 1, Parent = window })
 	self.window = window
+
+	-- Keep the menu inside the usable screen area on phones and tablets.
+	local function fitWindow()
+		local camera = workspace.CurrentCamera
+		if not camera then return end
+		local viewport = camera.ViewportSize
+		local fit = math.min(1, (viewport.X * 0.96) / 580, (viewport.Y * 0.94) / 350)
+		scale.Scale = math.clamp(fit, 0.5, 1)
+	end
+	fitWindow()
+	if workspace.CurrentCamera then
+		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitWindow)
+	end
+	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+		if workspace.CurrentCamera then
+			workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitWindow)
+			fitWindow()
+		end
+	end)
 
 	-- Sidebar
 	local sidebar = create("Frame", {
@@ -225,7 +279,7 @@ function Hub.new(title, subtitle)
 		UIS.InputChanged:Connect(function(input)
 			if resizing and isMove(input) then
 				local d = input.Position - startMouse
-				window.Size = UDim2.fromOffset(math.max(500, startSize.X + d.X), math.max(300, startSize.Y + d.Y))
+				window.Size = UDim2.fromOffset(math.max(420, startSize.X + d.X), math.max(280, startSize.Y + d.Y))
 			end
 		end)
 	end
@@ -563,62 +617,13 @@ function Section:AddChoice(name, options, default, callback)
 end
 
 ------------------------------------------------------------------------
--- Demo: replace this with your own tabs and callbacks
-------------------------------------------------------------------------
-local hub = Hub.new("My Hub", "Menu template")
-
-local main = hub:AddTab("Main", "General options for your game")
-do
-	local s1 = main:AddSection("General", 1)
-	s1:AddToggle("Enable feature A", false, function(v) print("Feature A:", v) end)
-	s1:AddToggle("Enable feature B", true, function(v) print("Feature B:", v) end)
-	s1:AddButton("Do something", "Run", function() print("Button pressed") end)
-
-	local s2 = main:AddSection("Style", 1)
-	s2:AddToggle("Show overlay", true, function(v) print("Overlay:", v) end)
-	s2:AddChoice("Overlay style", { "Glow", "Gradient", "Dashed", "Classic" }, "Dashed", function(v)
-		print("Style:", v)
-	end)
-	s2:AddSlider("Overlay size", 10, 200, 40, function(v) print("Size:", v) end)
-
-	local s3 = main:AddSection("Tuning", 2)
-	s3:AddLabel("Example controls")
-	s3:AddToggle("Smoothing", true, function(v) print("Smoothing:", v) end)
-	s3:AddDropdown("Mode", { "Universal", "Fast", "Precise" }, "Universal", function(v) print("Mode:", v) end)
-	s3:AddSlider("Speed", 1, 20, 6, function(v) print("Speed:", v) end)
-	s3:AddSlider("Return %", 0, 100, 100, function(v) print("Return:", v) end)
-	s3:AddSlider("Delay (ms)", 0, 500, 0, function(v) print("Delay:", v) end)
-end
-
-local visuals = hub:AddTab("Visuals", "Look and feel")
-do
-	local s = visuals:AddSection("Display", 1)
-	s:AddToggle("Show names", false, function(v) print("Names:", v) end)
-	s:AddToggle("Show health", false, function(v) print("Health:", v) end)
-	s:AddSlider("Opacity", 0, 100, 80, function(v) print("Opacity:", v) end)
-end
-
-local playerTab = hub:AddTab("Player", "Local player settings")
-do
-	local s = playerTab:AddSection("Character", 1)
-	s:AddSlider("Field of view", 40, 120, 70, function(v)
-		local cam = workspace.CurrentCamera
-		if cam then cam.FieldOfView = v end
-	end)
-end
-
-local settings = hub:AddTab("Settings", "Menu settings")
-do
-	local s = settings:AddSection("Menu", 1)
-	s:AddLabel("RightControl shows or hides the menu")
-	s:AddButton("Minimize", "Minimize", function() hub:Minimize() end)
-end
+-- AutoFarm only: the template tabs (Main, Visuals, Player, Settings) are removed.
+local hub = Hub.new("My Hub", "Auto farm controls")
 
 
-------------------------------------------------------------------------
 -- AutoFarm tab
 ------------------------------------------------------------------------
-local autoFarmTab = hub:AddTab("AutoFarm", "Coin collection controls")
+local autoFarmTab = hub:AddTab("Auto Farm", "Coin collection controls")
 
 local farmSection = autoFarmTab:AddSection("Auto Farm", 1)
 local farmStatus = farmSection:AddLabel("Status: OFF")
